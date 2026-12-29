@@ -6,7 +6,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { hc, exec, run, theme, settings, checking, setShared, spaces, pickFolder, props, appHome, home, knownAgents } from "herdr";
 import { load, tick, start, state, busy, running, setPaused, check, save, remove, roundsOf, historyDays, historyDay, current, setOverride, tidy, checkoutPath, drawing, shared, terminals, recentLog } from "./engine.js";
-import { describe, next, parse, keepDays, fold } from "./schedule.js";
+import { describe, next, parse, keepDays, fold, findSpace, spaceId, spaceLabel } from "./schedule.js";
 import { say, LANGUAGES } from "./i18n.js";
 import { scriptPrompt, editPrompt, updatePrompt } from "./prompt.js";
 import { VERSION, available, checkUpdate, bugReport, ISSUE_URL } from "./update.js";
@@ -134,7 +134,7 @@ export default class Scheduler extends View {
       original: bot?.name ?? null, problem: null, code: Boolean(bot?.code), over: Boolean(over),
       ask: bot?.code ? this.asking(cx) : null, // its code is changed by an agent, not in the form
       repeat: s.every != null ? "every" : s.daily != null ? "daily" : s.days ? "days" : "weekdays", days: s.days ?? [1],
-      place: w.space != null ? "space" : w.worktree ? "worktree" : "background", space: w.space ?? "",
+      place: w.space != null ? "space" : w.worktree ? "worktree" : "background", space: w.space ?? "", machine: w.machine ?? null, spaceCwd: w.space != null ? w.cwd : undefined,
       rev: w.worktree?.branch != null ? "branch" : "commit", folder: w.worktree?.name,
       name: input(bot?.name, "dependency-check"), time: input(s.daily ?? s.weekdays ?? s.at ?? "09:00", "09:00"),
       every: input(s.every ?? "30m", "30m"), catchUp: input(r.catchUp, L("none, or 2h")), cwd: input(w.cwd, "~"),
@@ -153,13 +153,24 @@ export default class Scheduler extends View {
     f.custom = true;
     f.model = InputState.new({ placeholder: L("default model"), value: "" });
     f.model.on("change", (_e, cx) => { this.compose(); cx.notify(); });
-    if (!f.code) cx.spawn(async (cx) => {
-      try { f.agents = (await knownAgents()).filter((a) => a.installed); } catch { f.agents = []; }
+    if (!f.code) this.loadAgents(cx);
+  }
+
+  loadAgents(cx) {
+    const f = this.form, on = f.place === "space" ? f.machine : null;
+    if (f.agentMachine === on) return;
+    f.agentMachine = on;
+    f.agents = null;
+    f.custom = true;
+    cx.spawn(async (cx) => {
+      const agents = await knownAgents({ on }).catch(() => []);
+      if (f !== this.form || on !== f.agentMachine) return;
+      f.agents = agents.filter((a) => a.installed);
       const argv = f.agent.value().trim().split(/\s+/).filter(Boolean);
       const a = f.agents.find((a) => a.run.every((x, i) => argv[i] === x)), rest = a && argv.slice(a.run.length);
       if (a && (rest.length === 0 || (rest.length === 2 && rest[0] === "--model"))) {
         f.pick = a.key; f.custom = false;
-        if (rest[1]) f.model.set_value(rest[1]);
+        f.model.set_value(rest[1] ?? "");
       }
       cx.notify();
     });
@@ -182,7 +193,7 @@ export default class Scheduler extends View {
       schedule,
       ...(v(f.catchUp) ? { catchUp: v(f.catchUp) } : {}),
       ...keep,
-      where: f.place === "space" ? { space: f.space }
+      where: f.place === "space" ? { space: f.space, ...(f.machine ? { machine: f.machine } : {}), ...(f.spaceCwd ? { cwd: f.spaceCwd } : {}) }
         : f.place === "worktree" ? { worktree: { repo: v(f.repo), [f.rev]: v(f.ref), ...(f.folder ? { name: f.folder } : {}) } }
         : { background: true, ...(v(f.cwd) ? { cwd: v(f.cwd) } : {}) },
       agent: v(f.agent).split(/\s+/).filter(Boolean),
@@ -359,7 +370,7 @@ export default class Scheduler extends View {
       return h_flex().id(`${id}-${v}`).h(24).px(8).items_center().rounded(6).text_size(12).cursor_pointer()
         .bg(on ? t.selected : rest).text_color(on ? t.foreground : t.muted)
         .border_1().border_color(on ? t.accent : t.border).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => { pick(v); if (this.form) this.form.problem = null; cx.notify(); }).child(label);
+        .on_click((_e, cx) => { pick(v, cx); if (this.form) this.form.problem = null; cx.notify(); }).child(label);
     }));
   }
 
@@ -367,6 +378,7 @@ export default class Scheduler extends View {
   // who runs it where. A script's short form has only what the panel may change of it.
   renderForm(t) {
     const f = this.form, problem = this.problem(), bg = t.background;
+    const targets = f.place === "space" ? spaces() : [], selected = findSpace(targets, f);
     const label = (text) => div().text_size(11).font_semibold().text_color(t.dim).child(L(text));
     const named = (options) => options.map(([v, text]) => [v, L(text)]);
     const input = (id, state) => div().id(id).h(30).px(9).flex().items_center().rounded(7).border_1().border_color(t.input).bg(bg)
@@ -424,13 +436,19 @@ export default class Scheduler extends View {
                 .on_click((_e, cx) => { f.custom = true; cx.notify(); }).child(svg("mods/herdr-scheduler/pencil.svg").size(12)))))
           .when(Boolean(f.custom), (e) => e.child(input("f-agent", f.agent))))
         .child(v_flex().gap(6).child(label("Where"))
-          .child(this.pills("f-place", named(PLACES), f.place, t, (v) => { f.place = v; }, bg))
+          .child(this.pills("f-place", named(PLACES), f.place, t, (v, cx) => { f.place = v; this.loadAgents(cx); }, bg))
           // Each place in a sentence, then its own fields.
           .child(hint({ background: "No tab: the agent runs out of sight, and you read the run in this schedule's history.",
             space: "A new tab in the space you pick.",
             worktree: "A separate copy of the repository in its own space, so the agent never touches your working folder." }[f.place]))
           .when(f.place === "background", (e) => e.child(field("Folder", folder("f-cwd", f.cwd, L("Run here")))))
-          .when(f.place === "space", (e) => e.child(this.pills("f-space", spaces().filter((s) => !s.machine).map((s) => [s.name, s.name]), f.space, t, (v) => { f.space = v; }, bg)))
+          .when(f.place === "space", (e) => e.child(this.pills("f-space", targets.map((s) => [s.id, spaceLabel(s)]), selected?.id, t, (id, cx) => {
+            const s = targets.find((s) => s.id === id);
+            if (selected?.id !== id) f.spaceCwd = undefined;
+            f.space = s.machine ? spaceId(s) : s.name;
+            f.machine = s.machine;
+            this.loadAgents(cx);
+          }, bg)))
           .when(f.place === "worktree", (e) => e
             .child(field("Repository", folder("f-repo", f.repo, L("This repository"))))
             .child(field("Code to start from", this.pills("f-rev", named([["commit", "Latest every run"], ["branch", "Keep a branch"]]), f.rev, t, (v) => { f.rev = v; }, bg)))
@@ -608,7 +626,8 @@ export default class Scheduler extends View {
       .child(box().child(h_flex().gap(2).items_center().child(cap("Needs attention")).child(div().flex_1()).children(manage))
         .child(div().text_size(12).text_color(t.ansi1).child(L(b.error))));
     const paused = Boolean((shared("scheduler.paused") ?? {})[b.name]), [word, color] = this.status(b, t);
-    const w = b.where ?? {}, place = w.background ? L("background, {0}", w.cwd ?? "~") : w.space != null ? L("space {0}", w.space)
+    const w = b.where ?? {}, target = w.machine && findSpace(spaces(), w);
+    const place = w.background ? L("background, {0}", w.cwd ?? "~") : w.space != null ? L("space {0}", spaceLabel(target || { machine: w.machine, name: w.space }))
       : w.worktree && L("worktree {0} of {1}", w.worktree.name ?? b.name, w.worktree.repo);
     const kv = (k, v) => h_flex().gap(8).text_size(12).child(div().w(64).flex_none().text_color(t.dim).child(L(k))).child(div().flex_1().min_w(0).truncate().child(v));
     const round = b.code && this.checked(b);

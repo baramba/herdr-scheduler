@@ -18,7 +18,8 @@ export default {
 
   // Where. One of:
   //   { background: true, cwd: "~/code/my-repo" }      no tab: read it from the panel's history
-  //   { space: "my-repo" }                             a new tab in that space (its name or id)
+  //   { space: "my-repo" }                             a new tab in that local space (its name or id)
+  //   { machine: "dev", space: "my-repo" }             a tab on that machine only (agent and cwd there)
   //   { worktree: { repo: "~/code/my-repo", commit: "origin/main" } }
   //       a space on <worktrees.directory, default ~/.herdr/worktrees>/my-repo/<schedule name>, fetched and checked out on every run.
   //       `branch: "nightly"` instead of commit keeps a branch; `name` picks another folder name.

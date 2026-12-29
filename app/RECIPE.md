@@ -15,7 +15,8 @@ There is no daemon, cron entry or CLI: the mod is the scheduler, so schedules ru
 
 The mod **runs programs**: `hc` to start each agent, wait for it, send its prompt, label it, read it
 back and end it, and `git` (`fetch`, `worktree add`, `checkout --detach`, `rev-parse`) for worktree schedules.
-Each schedule starts **the command its file names** with **the prompt its file holds**. A code schedule **runs
+Each schedule starts **the command its file names** with **the prompt its file holds**. Selecting a remote
+space sends both to that machine through `hc`; its login shell may run to find the agent. A code schedule **runs
 its own JavaScript** inside Herdr on every round, with **whatever programs it calls** through `ctx.exec`
 (the example calls `gh`), and can start agents and type into terminals that hold its threads. Read a schedule
 before putting it in `jobs/`. The mod reads the folder `<worktrees.directory>/<repo>/<name>` (default `~/.herdr/worktrees`) to see if a
@@ -155,7 +156,9 @@ Top to bottom:
      a command of the person's own; picking a pill goes back. A saved command that isn't a known
      agent's with at most `--model <x>` after it opens as the input; Where pills Background, Space, Worktree, and under them one 11px `muted`
      sentence saying what the picked place is. Background: "Folder" over an input and "Choose…".
-     Space: a pill per space on this machine. Worktree: "Repository" over an input and "Choose…";
+     Space: a pill per space, remote ones labelled "machine / name". Switching machines reloads the
+     agent pills with `knownAgents({ on: machine })`, keeping the command editable if not installed.
+     Worktree: "Repository" over an input and "Choose…";
      "Code to start from" over two pills, "Latest every run" (the file's `commit`) and "Keep a branch"
      (`branch`), with a sentence on what the picked one does; "Branch or commit to check out" or
      "Branch name" over an input; and the checkout's path in 10.5px `dim` terminal font,
@@ -182,7 +185,12 @@ Top to bottom:
 - A run starts the agent with `hc run --bg --no-parent`, waits until it reports idle, then sends the
   prompt with `hc send`. Nothing takes the window's focus.
   - `background`: no pane anywhere.
-  - `space`: a new tab in that space, started in the folder of the space's first pane.
+  - `space`: a new tab in that space, in `cwd` or the first pane's folder, else the space's folder or home.
+    Look up the space by id or name on `machine` only (local when omitted). The form saves a remote
+    space by machine and unprefixed id. Remote runs add `--on <machine>`, strip the machine prefix
+    from the space label, and keep it on the returned terminal address. Omit `--cwd` for remote home;
+    pass `~/dir` as `./dir` relative to that home. If a bare command fails to spawn, retry through
+    the remote login shell with separate arguments, never on a connection or status error.
   - `worktree`: a space on `<worktrees.directory>/<repo folder name>/<name or schedule name>`, made if absent
     (Herdr's settings.json, default `~/.herdr/worktrees`).
     With `commit` the repo is fetched and the checkout detached at it on every run; with `branch` (default:
@@ -369,7 +377,7 @@ Top to bottom:
     catchUp: "2h",                     // optional
     keepHistory: "30d",                // optional, whole days (code schedules too)
     where: { background: true, cwd: "~/code/my-repo" },
-                                       // { space: "<name or id>", cwd? } | { worktree: { repo, commit | branch, name? } }
+                                       // { space: "<name or id>", machine?, cwd? } | { worktree: { repo, commit | branch, name? } }
     agent: ["claude", "--model", "haiku"],
     prompt: "…",
   };
@@ -447,7 +455,7 @@ Top to bottom:
 - A program that never reports a status (a plain shell as `agent`) is never "ready": the run fails after
   2 minutes. Schedules are for agents.
 - `hc rm` only removes ended terminals; history rows remember which they removed.
-- It assumes `hc` and `git` on the PATH Herdr uses, and spaces on this machine only.
+- It assumes `hc` and `git` on the PATH Herdr uses. Background and worktree runs remain local.
 - A new string in the panel needs its text in every language of `i18n.js`, or it shows in English; the
   test catches a missing one only when the string is written as `L("…")`.
 - Not built: pause all, editing a code schedule's code or making one in the form, `ctx.start`/`ctx.send` outside `handle`, running
@@ -464,6 +472,8 @@ Top to bottom:
   "done", and the next run ends the first one's agent.
 - The same schedule with `where: { space: "<a space's name>" }` adds a tab to that space, and with
   `where: { worktree: { repo, branch } }` makes the checkout and a space on it; neither takes focus.
+- Pick a remote space with the same name as a local one. Only the remote space gets a tab;
+  disconnecting it fails the next run rather than sending the prompt locally.
 - Turning the switch off stops the runs and shows "paused"; turning it on brings the timer back. A row's
   "Ⅱ" does the same without opening the page, and the row moves to Paused and back.
 - "Settings" at the bottom of the list opens the settings; picking 한글 turns the whole panel Korean at

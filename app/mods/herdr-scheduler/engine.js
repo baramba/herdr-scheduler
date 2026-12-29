@@ -7,7 +7,7 @@
 
 import * as fs from "fs/promises";
 import { hc, exec, appHome, home, settings, shared as hostShared, setShared, terminals as hostTerminals, spaces, panes, notify, readTextFile, writeTextFile } from "herdr";
-import { parse, due, next, duration, items, remember, dayFile, keepDays, expired, rows, going, working, still, settled, HOLD } from "./schedule.js";
+import { parse, due, next, duration, items, remember, dayFile, keepDays, expired, rows, going, working, still, settled, HOLD, findSpace, spaceId, remoteFolder } from "./schedule.js";
 import { say } from "./i18n.js";
 
 // What the host reads while the panel draws: a render reads the same terminals and keys dozens of times,
@@ -47,6 +47,8 @@ const LOG_DIR = () => `${appHome()}/data/herdr-scheduler/log`;
 function runnable({ where: w, agent, prompt }) {
   if (!w || [w.background, w.space, w.worktree].filter((x) => x != null && x !== false).length !== 1)
     throw new Error("where needs exactly one of background, space, worktree");
+  if (w.machine != null && (!w.space || typeof w.machine !== "string" || !w.machine.trim()))
+    throw new Error("machine needs a space and a machine name");
   if (w.worktree && typeof w.worktree.repo !== "string") throw new Error("where.worktree needs repo");
   if (!Array.isArray(agent) || !agent.length || agent.some((a) => typeof a !== "string"))
     throw new Error('agent is a command, like ["claude", "--model", "haiku"]');
@@ -369,9 +371,10 @@ async function place(w, bot) {
   const inSpace = (s) => panes().find((p) => p.cwd && s.tabs.some((c) => c.id === p.tab));
   if (w.background) return { cwd: expand(w.cwd ?? "~"), labels: [] };
   if (w.space != null) {
-    const s = spaces().find((s) => !s.machine && (s.id === w.space || s.name === w.space));
-    if (!s) throw new Error(`no space "${w.space}" on this machine`);
-    return { cwd: w.cwd ? expand(w.cwd) : inSpace(s)?.cwd ?? (s.folder || home()), labels: [`herdr.space=${s.id}`, tab] };
+    const s = findSpace(spaces(), w);
+    if (!s) throw new Error(w.machine ? `no space "${w.space}" on machine "${w.machine}"` : `no space "${w.space}" on this machine`);
+    const cwd = w.cwd || inSpace(s)?.cwd || s.folder;
+    return { machine: s.machine, cwd: s.machine ? cwd : expand(cwd || "~"), labels: [`herdr.space=${spaceId(s)}`, tab] };
   }
   const path = await checkout(w.worktree, bot);
   const open = spaces().find((s) => !s.machine && inSpace(s)?.cwd.startsWith(path));
@@ -459,8 +462,20 @@ async function ready(terminal) {
 async function launch(bot, { where: w, agent, prompt }, id, labels = []) {
   if (w.background) await reap(bot);
   const placed = await place(w, bot);
-  const made = await hc(["run", "--bg", "--no-parent", "--json", "--cwd", placed.cwd,
-    ...[`scheduler.bot=${bot}`, `scheduler.run=${id}`, ...labels, ...placed.labels].flatMap((l) => ["--label", l]), "--", ...agent]);
+  const location = placed.machine ? ["--on", placed.machine, ...remoteFolder(placed.cwd)] : ["--cwd", placed.cwd];
+  const args = ["run", "--bg", "--no-parent", "--json", ...location,
+    ...[`scheduler.bot=${bot}`, `scheduler.run=${id}`, ...labels, ...placed.labels].flatMap((l) => ["--label", l]), "--"];
+  let made = await hc([...args, ...agent]);
+  // knownAgents checks the remote login shell. A bare hc run can lack its PATH.
+  // Retry only a confirmed spawn failure, never an ambiguous network error.
+  if (placed.machine && made.code !== 0 && !/[\\/]/.test(agent[0])) {
+    let error;
+    try { error = JSON.parse(made.stderr || made.stdout).error; } catch {}
+    if (error?.kind === "spawn_failed") {
+      const shell = `case "\${SHELL##*/}" in bash|zsh|ksh|sh|dash) exec "$SHELL" -lic '"$@"' scheduler "$@";; fish) exec "$SHELL" -lic 'exec $argv' "$@";; *) exec "$@";; esac`;
+      made = await hc([...args, "sh", "-c", shell, "scheduler", ...agent]);
+    }
+  }
   if (made.code !== 0) throw new Error(made.stderr.trim() || made.stdout.trim());
   const terminal = JSON.parse(made.stdout).address;
   patch(id, { terminal });

@@ -79,6 +79,21 @@ export function items(list) {
   });
 }
 
+// The app qualifies remote ids, but hc labels belong to the selected machine.
+export const spaceId = (s) => s.machine && s.id.startsWith(`${s.machine}/`) ? s.id.slice(s.machine.length + 1) : s.id;
+export const spaceLabel = (s) => s.machine ? `${s.machine} / ${s.name}` : s.name;
+
+export function findSpace(all, where) {
+  const same = all.filter((s) => (s.machine ?? null) === (where.machine ?? null));
+  return same.find((s) => spaceId(s) === where.space || s.id === where.space) ?? same.find((s) => s.name === where.space);
+}
+
+// hc resolves relative remote paths from that machine's home, not the app's.
+export function remoteFolder(path) {
+  if (!path || path === "~") return [];
+  return ["--cwd", path.startsWith("~/") ? `.${path.slice(1)}` : path];
+}
+
 // An agent status that means someone is still on it: working, or waiting on the person.
 export const going = (status) => status === "working" || status === "blocked";
 

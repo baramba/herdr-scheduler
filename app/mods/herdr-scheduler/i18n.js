@@ -71,6 +71,7 @@ const KO = {
   // Notifications
   "{0} didn't start": "{0} 시작 실패", "{0} failed": "{0} 실패", "{0} failed on {1}": "{0} 실패: {1}",
   // What is wrong with a schedule or a run
+  "machine needs a space and a machine name": "machine에는 스페이스와 컴퓨터 이름이 필요합니다",
   "name is missing": "이름이 없습니다", "pick a space": "스페이스를 고르세요", "{0} is missing": "{0} 값이 없습니다",
   "schedule is missing": "schedule이 없습니다",
   "schedule needs every, daily, weekdays, or days with at": "schedule에는 every, daily, weekdays, 또는 days와 at이 필요합니다",
@@ -95,6 +96,7 @@ const KO_PATTERNS = [
   [/^"(.*)" is not a time \(09:30\)$/, "올바른 시각이 아닙니다: $1 (예: 09:30)"],
   [/^a schedule named (.*) is already there$/, "$1 스케줄이 이미 있습니다"],
   [/^the prompt wasn't sent: (.*)$/s, "프롬프트를 보내지 못했습니다: $1"],
+  [/^no space "(.*)" on machine "(.*)"$/, "$2 컴퓨터에 $1 스페이스가 없습니다"],
   [/^no space "(.*)" on this machine$/, "이 컴퓨터에 $1 스페이스가 없습니다"],
   [/^ctx\.(\w+) works in handle only$/, "ctx.$1 호출은 handle 안에서만 됩니다"],
   // A schedule as schedule.js describes it

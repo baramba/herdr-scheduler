@@ -1,10 +1,33 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { duration, parse, slot, next, due, describe, items, remember, dayFile, keepDays, expired, rows, fold, working, still, settled } from "./schedule.js";
+import { duration, parse, slot, next, due, describe, items, remember, dayFile, keepDays, expired, rows, fold, working, still, settled, findSpace, spaceId, spaceLabel, remoteFolder } from "./schedule.js";
 
 // Local-time dates, so the cases hold in any time zone. 2026-11-12 is a Thursday.
 const at = (d, h, m = 0) => new Date(2026, 10, d, h, m).getTime();
 const MIN = 60_000;
+
+test("a space is resolved only on the chosen machine, even if names and ids coincide", () => {
+  const local = { id: "sp1", name: "app", machine: null };
+  const remote = { id: "dev/sp1", name: "app", machine: "dev" };
+  const all = [remote, local];
+  assert.equal(findSpace(all, { space: "app" }), local);
+  assert.equal(findSpace(all, { machine: "dev", space: "app" }), remote);
+  assert.equal(findSpace(all, { machine: "dev", space: "dev/sp1" }), remote);
+  assert.equal(findSpace(all, { machine: "dev", space: "sp1" }), remote);
+  assert.equal(findSpace([local], { machine: "dev", space: "app" }), undefined);
+  assert.equal(findSpace([remote], { space: "app" }), undefined);
+  assert.equal(spaceId(remote), "sp1");
+  assert.equal(spaceId(local), "sp1");
+  assert.equal(spaceLabel(remote), "dev / app");
+  assert.equal(spaceLabel(local), "app");
+});
+
+test("remote cwd uses the target core's home and keeps paths in one argument", () => {
+  assert.deepEqual(remoteFolder(), []);
+  assert.deepEqual(remoteFolder("~"), []);
+  assert.deepEqual(remoteFolder("~/my repo"), ["--cwd", "./my repo"]);
+  assert.deepEqual(remoteFolder("/opt/my repo"), ["--cwd", "/opt/my repo"]);
+});
 
 test("duration", () => {
   assert.equal(duration("5m"), 5 * MIN);

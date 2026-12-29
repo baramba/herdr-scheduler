@@ -71,7 +71,9 @@ Press **Add schedule** at the bottom of the panel. The form has three cards:
    run.
 3. **Who and where**: the agent and its model, and the place.
    - Background: no tab. You read the run in the schedule's history.
-   - Space: a new tab in a space you pick.
+   - Space: a new tab in a space you pick. Choose `machine / space` for a remote machine (including
+     WSL). The agent list follows that machine. In a file use `{ machine: "dev", space: "my-repo" }`.
+     Without `machine` only local spaces match. Background and worktree runs stay local.
    - Worktree: a separate checkout of a repository in its own space, so the agent never touches your
      working folder. Either it starts from the latest code on every run, or it keeps a branch.
 
@@ -150,7 +152,7 @@ and asks what you want changed.
 
 ## Read before you run
 
-A schedule starts a program with a prompt on your machine, and a script runs any code and any program it
+A schedule starts a program with a prompt on the selected machine, and a script runs any code and any program it
 calls. Read one before you put it in `jobs/`, and read what an agent wrote for you.
 
 ## The panel
